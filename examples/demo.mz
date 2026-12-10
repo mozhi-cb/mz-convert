@@ -1,0 +1,16 @@
+import mz_convert
+
+echo("to_int_safe:   " + string(mz_convert.to_int_safe("42").value))
+echo("bad int:       " + mz_convert.to_int_safe("12a").error)
+echo("to_float_safe: " + string(mz_convert.to_float_safe("2.5").value))
+echo("to_bool:       " + string(mz_convert.to_bool("on").value))
+echo("format_fixed:  " + mz_convert.format_fixed(3.14159, 2).value)
+echo("format_fixed:  " + mz_convert.format_fixed(7, 2).value)
+echo("binary:        " + mz_convert.int_to_binary(255).value)
+echo("binary back:   " + string(mz_convert.binary_to_int("11111111").value))
+echo("base16:        " + mz_convert.int_to_base(255, 16).value)
+echo("from base16:   " + string(mz_convert.base_to_int("ff", 16).value))
+echo("bool_to_int:   " + string(mz_convert.bool_to_int(true).value))
+echo("words:         " + mz_convert.num_to_words_small(123).value)
+echo("words bad:     " + mz_convert.num_to_words_small(1000).error)
+echo("demo done")

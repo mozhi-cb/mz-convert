@@ -1,0 +1,424 @@
+# mz_convert — safe number parsing, base conversion and formatting for Mozhi.
+# All helper logic is inlined in the pub functions (no private helpers).
+# Functions are declared in non-decreasing name-length order; callees above callers.
+
+# to_bool(v) -> result. Accepts booleans, the ints 1/0 and the strings
+# "yes"/"no"/"on"/"off" (case-insensitive). Everything else is an error.
+pub fn to_bool(v) {
+    if typeof(v) == "boolean" {
+        return { ok: true, value: v }
+    }
+    if typeof(v) == "int" {
+        if v == 1 {
+            return { ok: true, value: true }
+        }
+        if v == 0 {
+            return { ok: true, value: false }
+        }
+        return { ok: false, error: "to_bool: int must be 1 or 0, got " + string(v) }
+    }
+    if typeof(v) == "string" {
+        let t = v.lower()
+        if t == "yes" or t == "on" {
+            return { ok: true, value: true }
+        }
+        if t == "no" or t == "off" {
+            return { ok: true, value: false }
+        }
+        return { ok: false, error: "to_bool: unrecognized string \"" + v + "\" (use yes/no/on/off)" }
+    }
+    return { ok: false, error: "to_bool: cannot convert " + typeof(v) + " to a bool" }
+}
+
+# to_int_safe(s) -> result. Parses an optionally signed decimal integer string
+# (leading/trailing whitespace allowed). Leading zeros are fine. Values that
+# would not fit in a 64-bit int are rejected instead of overflowing.
+pub fn to_int_safe(s) {
+    if typeof(s) != "string" {
+        return { ok: false, error: "to_int_safe: expected a string, got " + typeof(s) }
+    }
+    let t = s.trim()
+    if len(t) == 0 {
+        return { ok: false, error: "to_int_safe: empty string is not an integer" }
+    }
+    let body = t
+    let neg = false
+    let first = t.slice(0, 1)
+    if first == "-" {
+        neg = true
+        body = t.slice(1, len(t))
+    } else if first == "+" {
+        body = t.slice(1, len(t))
+    }
+    if len(body) == 0 {
+        return { ok: false, error: "to_int_safe: sign without digits is not an integer" }
+    }
+    let limit = 9223372036854775807
+    let n = 0
+    let i = 0
+    let m = len(body)
+    while i < m {
+        let c = body.slice(i, i + 1)
+        if c < "0" or c > "9" {
+            return { ok: false, error: "to_int_safe: invalid digit \"" + c + "\" at position " + string(i) }
+        }
+        let d = ord(c) - 48
+        if n > (limit - d) / 10 {
+            return { ok: false, error: "to_int_safe: value does not fit in a 64-bit int" }
+        }
+        n = n * 10 + d
+        i += 1
+    }
+    if neg {
+        n = 0 - n
+    }
+    return { ok: true, value: n }
+}
+
+# int_to_base(n, base) -> result. Renders a 64-bit int in the given base
+# (2-36) using digits 0-9 then a-z (lowercase); negative values get a "-"
+# prefix. Zero renders as "0".
+pub fn int_to_base(n, base) {
+    if typeof(n) != "int" {
+        return { ok: false, error: "int_to_base: value must be an int, got " + typeof(n) }
+    }
+    if typeof(base) != "int" {
+        return { ok: false, error: "int_to_base: base must be an int, got " + typeof(base) }
+    }
+    if base < 2 or base > 36 {
+        return { ok: false, error: "int_to_base: base must be between 2 and 36, got " + string(base) }
+    }
+    let neg = n < 0
+    let v = n
+    if neg {
+        v = 0 - n
+    }
+    if v == 0 {
+        return { ok: true, value: "0" }
+    }
+    let out = ""
+    while v > 0 {
+        let r = v % base
+        if r < 10 {
+            out = char(48 + r) + out
+        } else {
+            out = char(87 + r) + out
+        }
+        v = v / base
+    }
+    if neg {
+        out = "-" + out
+    }
+    return { ok: true, value: out }
+}
+
+# base_to_int(s, base) -> result. Parses an optionally signed digit string in
+# the given base (2-36); letters are case-insensitive. Rejects digits that
+# are invalid for the base and values that would not fit in a 64-bit int.
+pub fn base_to_int(s, base) {
+    if typeof(s) != "string" {
+        return { ok: false, error: "base_to_int: expected a string, got " + typeof(s) }
+    }
+    if typeof(base) != "int" {
+        return { ok: false, error: "base_to_int: base must be an int, got " + typeof(base) }
+    }
+    if base < 2 or base > 36 {
+        return { ok: false, error: "base_to_int: base must be between 2 and 36, got " + string(base) }
+    }
+    let t = s.trim()
+    if len(t) == 0 {
+        return { ok: false, error: "base_to_int: empty string is not a number" }
+    }
+    let body = t
+    let neg = false
+    let first = t.slice(0, 1)
+    if first == "-" {
+        neg = true
+        body = t.slice(1, len(t))
+    } else if first == "+" {
+        body = t.slice(1, len(t))
+    }
+    if len(body) == 0 {
+        return { ok: false, error: "base_to_int: sign without digits is not a number" }
+    }
+    let limit = 9223372036854775807
+    let n = 0
+    let i = 0
+    let m = len(body)
+    while i < m {
+        let c = body.slice(i, i + 1)
+        let d = 0 - 1
+        if c >= "0" and c <= "9" {
+            d = ord(c) - 48
+        } else if c >= "a" and c <= "z" {
+            d = ord(c) - 97 + 10
+        } else if c >= "A" and c <= "Z" {
+            d = ord(c) - 65 + 10
+        }
+        if d < 0 or d >= base {
+            return { ok: false, error: "base_to_int: invalid digit \"" + c + "\" for base " + string(base) + " at position " + string(i) }
+        }
+        if n > (limit - d) / base {
+            return { ok: false, error: "base_to_int: value does not fit in a 64-bit int" }
+        }
+        n = n * base + d
+        i += 1
+    }
+    if neg {
+        n = 0 - n
+    }
+    return { ok: true, value: n }
+}
+
+# bool_to_int(b) -> result. Maps true to 1 and false to 0.
+pub fn bool_to_int(b) {
+    if typeof(b) != "boolean" {
+        return { ok: false, error: "bool_to_int: expected a boolean, got " + typeof(b) }
+    }
+    if b {
+        return { ok: true, value: 1 }
+    }
+    return { ok: true, value: 0 }
+}
+
+# format_fixed(value, decimals) -> result. Manual scaled-integer decimal
+# formatting (never relies on float display): rounds the magnitude half-up
+# away from zero at `decimals` fractional digits (0-12) and renders the
+# result with exactly that many digits after a fixed point. Negative zero is
+# normalized to "0..." without a sign.
+pub fn format_fixed(value, decimals) {
+    if typeof(value) != "int" and typeof(value) != "float" {
+        return { ok: false, error: "format_fixed: value must be a number, got " + typeof(value) }
+    }
+    if typeof(decimals) != "int" {
+        return { ok: false, error: "format_fixed: decimals must be an int, got " + typeof(decimals) }
+    }
+    if decimals < 0 or decimals > 12 {
+        return { ok: false, error: "format_fixed: decimals must be between 0 and 12, got " + string(decimals) }
+    }
+    let scale = 1
+    let k = 0
+    while k < decimals {
+        scale = scale * 10
+        k += 1
+    }
+    if typeof(value) == "int" {
+        let bound = 9223372036854775807 / scale
+        if value > bound or value < 0 - bound {
+            return { ok: false, error: "format_fixed: scaled value does not fit in a 64-bit int" }
+        }
+    }
+    let neg = value < 0
+    let a = abs(value)
+    let scaled = 0
+    if typeof(value) == "int" {
+        scaled = a * scale
+    } else {
+        let f = a * scale
+        if f > 2000000000000000000.0 {
+            return { ok: false, error: "format_fixed: scaled value does not fit in a 64-bit int" }
+        }
+        # int() truncates through 32 bits, so split large floats:
+        # hi/lo stay below 2^31 and recombine in exact 64-bit arithmetic.
+        let total = f + 0.5 + 0.000000001
+        let hi = int(total / 1000000000.0)
+        let lo = int(total - hi * 1000000000.0)
+        scaled = hi * 1000000000 + lo
+    }
+    let ip = scaled / scale
+    let frac = scaled % scale
+    # string() also truncates through 32 bits, so render digits manually.
+    let istr = ""
+    let v = ip
+    if v == 0 {
+        istr = "0"
+    } else {
+        while v > 0 {
+            istr = char(48 + v % 10) + istr
+            v = v / 10
+        }
+    }
+    let out = istr
+    if decimals > 0 {
+        let fs = ""
+        let fv = frac
+        while fv > 0 {
+            fs = char(48 + fv % 10) + fs
+            fv = fv / 10
+        }
+        while len(fs) < decimals {
+            fs = "0" + fs
+        }
+        out = out + "." + fs
+    }
+    if neg and scaled != 0 {
+        out = "-" + out
+    }
+    return { ok: true, value: out }
+}
+
+# to_float_safe(s) -> result. Parses an optionally signed decimal float
+# string (leading/trailing whitespace allowed): digits with at most one "."
+# and at least one digit total (".5", "5." and "42" are accepted). Exponent
+# notation is not supported. The value is built from integer arithmetic, so
+# it is exactly the nearest double of the written decimal.
+pub fn to_float_safe(s) {
+    if typeof(s) != "string" {
+        return { ok: false, error: "to_float_safe: expected a string, got " + typeof(s) }
+    }
+    let t = s.trim()
+    if len(t) == 0 {
+        return { ok: false, error: "to_float_safe: empty string is not a number" }
+    }
+    let body = t
+    let neg = false
+    let first = t.slice(0, 1)
+    if first == "-" {
+        neg = true
+        body = t.slice(1, len(t))
+    } else if first == "+" {
+        body = t.slice(1, len(t))
+    }
+    let pieces = body.split(".")
+    if len(pieces) > 2 {
+        return { ok: false, error: "to_float_safe: more than one decimal point in \"" + t + "\"" }
+    }
+    let intpart = pieces[0]
+    let fracpart = ""
+    if len(pieces) == 2 {
+        fracpart = pieces[1]
+    }
+    let ni = len(intpart)
+    let nf = len(fracpart)
+    if ni == 0 and nf == 0 {
+        return { ok: false, error: "to_float_safe: \"" + t + "\" has no digits" }
+    }
+    let i = 0
+    while i < ni {
+        let c = intpart.slice(i, i + 1)
+        if c < "0" or c > "9" {
+            return { ok: false, error: "to_float_safe: invalid digit \"" + c + "\" in integer part of \"" + t + "\"" }
+        }
+        i += 1
+    }
+    let j = 0
+    while j < nf {
+        let c = fracpart.slice(j, j + 1)
+        if c < "0" or c > "9" {
+            return { ok: false, error: "to_float_safe: invalid digit \"" + c + "\" in fractional part of \"" + t + "\"" }
+        }
+        j += 1
+    }
+    let limit = 9223372036854775807
+    let ip = 0
+    i = 0
+    while i < ni {
+        let d = ord(intpart.slice(i, i + 1)) - 48
+        if ip > (limit - d) / 10 {
+            return { ok: false, error: "to_float_safe: integer part does not fit in a 64-bit int" }
+        }
+        ip = ip * 10 + d
+        i += 1
+    }
+    let scale = 1.0
+    j = 0
+    while j < nf {
+        scale = scale * 10.0
+        j += 1
+    }
+    let fd = 0
+    j = 0
+    while j < nf {
+        fd = fd * 10 + (ord(fracpart.slice(j, j + 1)) - 48)
+        j += 1
+    }
+    let value = ip + fd / scale
+    if neg {
+        value = 0.0 - value
+    }
+    return { ok: true, value: value }
+}
+
+# int_to_binary(n) -> result. Renders a non-negative int in base 2.
+# Negative values are rejected (use int_to_base(n, 2) for signed output).
+pub fn int_to_binary(n) {
+    if typeof(n) != "int" {
+        return { ok: false, error: "int_to_binary: value must be an int, got " + typeof(n) }
+    }
+    if n < 0 {
+        return { ok: false, error: "int_to_binary: value must be >= 0, got " + string(n) }
+    }
+    return int_to_base(n, 2)
+}
+
+# binary_to_int(s) -> result. Parses a non-negative binary string of 0/1
+# digits (leading/trailing whitespace allowed, no sign, no "0b" prefix).
+pub fn binary_to_int(s) {
+    if typeof(s) != "string" {
+        return { ok: false, error: "binary_to_int: expected a string, got " + typeof(s) }
+    }
+    let t = s.trim()
+    let n = len(t)
+    if n == 0 {
+        return { ok: false, error: "binary_to_int: empty string is not a binary number" }
+    }
+    let limit = 9223372036854775807
+    let v = 0
+    let i = 0
+    while i < n {
+        let c = t.slice(i, i + 1)
+        if c != "0" and c != "1" {
+            return { ok: false, error: "binary_to_int: invalid digit \"" + c + "\" at position " + string(i) + " (only 0 and 1 allowed)" }
+        }
+        let d = ord(c) - 48
+        if v > (limit - d) / 2 {
+            return { ok: false, error: "binary_to_int: value does not fit in a 64-bit int" }
+        }
+        v = v * 2 + d
+        i += 1
+    }
+    return { ok: true, value: v }
+}
+
+# num_to_words_small(n) -> result. Renders an int 0-999 in English words:
+# lowercase, hyphenated tens-units ("forty-two"), no "and"
+# ("one hundred twenty-three").
+pub fn num_to_words_small(n) {
+    if typeof(n) != "int" {
+        return { ok: false, error: "num_to_words_small: value must be an int, got " + typeof(n) }
+    }
+    if n < 0 or n > 999 {
+        return { ok: false, error: "num_to_words_small: value must be between 0 and 999, got " + string(n) }
+    }
+    let ones = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+    let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+    if n < 20 {
+        return { ok: true, value: ones[n] }
+    }
+    let h = n / 100
+    let rem = n % 100
+    let out = ""
+    if h > 0 {
+        out = ones[h] + " hundred"
+    }
+    if rem > 0 {
+        let rw = ""
+        if rem < 20 {
+            rw = ones[rem]
+        } else {
+            let t = rem / 10
+            let u = rem % 10
+            if u > 0 {
+                rw = tens[t] + "-" + ones[u]
+            } else {
+                rw = tens[t]
+            }
+        }
+        if h > 0 {
+            out = out + " " + rw
+        } else {
+            out = rw
+        }
+    }
+    return { ok: true, value: out }
+}

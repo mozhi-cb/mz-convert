@@ -1,0 +1,10 @@
+[package]
+name = "mz_convert"
+version = "1.0.0"
+description = "Safe number parsing, base conversion and formatting for Mozhi"
+authors = ["mozhi-cb"]
+license = "MIT"
+main = "src/main.mz"
+type = "library"
+
+[dependencies]
